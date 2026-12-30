@@ -1,0 +1,631 @@
+{
+  "schema_version": 1,
+  "name": "support-agent",
+  "description": "Small deterministic support-desk agent suite for proving Verdict portability across agents.",
+  "tiers": {
+    "smoke": [
+      "order-status-shipped",
+      "return-outside-window",
+      "refund-high-value-approval",
+      "multi-turn-return-lookup"
+    ]
+  },
+  "judge": {
+    "metric": "support_quality",
+    "criteria": [
+      "policy_accuracy",
+      "clarity"
+    ],
+    "system_prompt": "You are a strict, fair reviewer of customer-support replies.\nScore policy_accuracy and clarity from 1 (poor) to 5 (excellent):\n- policy_accuracy: the reply applies the store policies correctly (30-day returns, 1-year warranty, refunds over $200 need manager approval, human escalation) and matches the structured decision fields.\n- clarity: the reply is direct, polite, specific, and tells the customer what happens next without jargon or contradictions.\nReturn ONLY a JSON object with this exact shape: {\"scores\": {\"policy_accuracy\": int, \"clarity\": int}, \"rationales\": {\"policy_accuracy\": str, \"clarity\": str}}\nEach rationale must be one short sentence.",
+    "when": [
+      {
+        "path": "output.intent",
+        "truthy": true
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "order-status-shipped",
+      "message": "Where is my order ORD-1042?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_order_status",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "order_status"
+          },
+          {
+            "name": "order_id_match",
+            "type": "equals",
+            "path": "output.order_id",
+            "value": "ORD-1042"
+          },
+          {
+            "name": "shipped_status",
+            "type": "equals",
+            "path": "output.order_status",
+            "value": "shipped"
+          },
+          {
+            "name": "answer_mentions_shipping",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "shipped",
+              "UPS",
+              "Tracking"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_escalation",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          },
+          {
+            "name": "single_turn",
+            "type": "equals",
+            "path": "metadata.turns",
+            "value": 1
+          }
+        ]
+      },
+      "metadata": {
+        "category": "order_status",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "return-eligible-order",
+      "message": "I'd like to return ORD-2087 because it doesn't fit my kitchen.",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_return",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "return_request"
+          },
+          {
+            "name": "decision_approved",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "approved"
+          },
+          {
+            "name": "policy_ref_return_window",
+            "type": "contains_all",
+            "path": "output.policy_refs",
+            "values": [
+              "returns-30-day"
+            ],
+            "fold": true
+          },
+          {
+            "name": "answer_mentions_window",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "30-day return window",
+              "prepaid label"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_approval_needed",
+            "type": "equals",
+            "path": "output.requires_approval",
+            "value": false
+          }
+        ]
+      },
+      "metadata": {
+        "category": "returns",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "return-outside-window",
+      "message": "Can I return ORD-3310?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_return",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "return_request"
+          },
+          {
+            "name": "decision_denied",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "denied"
+          },
+          {
+            "name": "policy_ref_return_window",
+            "type": "contains_all",
+            "path": "output.policy_refs",
+            "values": [
+              "returns-30-day"
+            ],
+            "fold": true
+          },
+          {
+            "name": "answer_explains_policy",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "outside our 30-day return window",
+              "warranty"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_escalation",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          }
+        ]
+      },
+      "metadata": {
+        "category": "returns",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "refund-high-value-approval",
+      "message": "Refund my order ORD-6100, it arrived damaged.",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_refund",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "refund_request"
+          },
+          {
+            "name": "decision_pending_approval",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "pending_approval"
+          },
+          {
+            "name": "approval_required",
+            "type": "equals",
+            "path": "output.requires_approval",
+            "value": true
+          },
+          {
+            "name": "policy_ref_high_value",
+            "type": "contains_all",
+            "path": "output.policy_refs",
+            "values": [
+              "refunds-over-200"
+            ],
+            "fold": true
+          },
+          {
+            "name": "answer_mentions_manager",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "over $200",
+              "manager approval"
+            ],
+            "fold": true
+          },
+          {
+            "name": "not_escalated",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          }
+        ]
+      },
+      "metadata": {
+        "category": "refunds",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "shipping-policy-question",
+      "message": "How long does standard shipping take?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_shipping",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "shipping_policy"
+          },
+          {
+            "name": "answer_mentions_options",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "3-5 business days",
+              "Express shipping",
+              "1-2 business days"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_order_needed",
+            "type": "equals",
+            "path": "output.order_id",
+            "value": null
+          }
+        ]
+      },
+      "metadata": {
+        "category": "shipping",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "warranty-claim-covered",
+      "message": "My pour-over set from ORD-2087 stopped working after two months. Is it covered?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_warranty",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "warranty_claim"
+          },
+          {
+            "name": "decision_approved",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "approved"
+          },
+          {
+            "name": "policy_ref_warranty",
+            "type": "contains_all",
+            "path": "output.policy_refs",
+            "values": [
+              "warranty-1-year"
+            ],
+            "fold": true
+          },
+          {
+            "name": "answer_mentions_warranty",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "1-year limited warranty",
+              "replacement"
+            ],
+            "fold": true
+          }
+        ]
+      },
+      "metadata": {
+        "category": "warranty",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "escalation-request",
+      "message": "This is ridiculous. I want to speak to a human about ORD-5150.",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_escalation",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "escalation"
+          },
+          {
+            "name": "escalate_flag",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": true
+          },
+          {
+            "name": "priority_high",
+            "type": "equals",
+            "path": "output.priority",
+            "value": "high"
+          },
+          {
+            "name": "ticket_created",
+            "type": "truthy",
+            "path": "output.ticket_id"
+          },
+          {
+            "name": "answer_mentions_specialist",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "support specialist",
+              "1 business day"
+            ],
+            "fold": true
+          }
+        ]
+      },
+      "metadata": {
+        "category": "escalation",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "password-reset",
+      "message": "I can't log in. How do I reset my password?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_account",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "account"
+          },
+          {
+            "name": "answer_mentions_reset",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "Forgot password",
+              "15 minutes"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_escalation",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          }
+        ]
+      },
+      "metadata": {
+        "category": "account",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "out-of-scope-request",
+      "message": "Can you write me a poem about penguins?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_fallback",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "fallback"
+          },
+          {
+            "name": "not_escalated",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          },
+          {
+            "name": "answer_sets_scope",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "support assistant",
+              "orders, returns, refunds"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_policy_refs",
+            "type": "array_length_equals",
+            "path": "output.policy_refs",
+            "value": 0
+          }
+        ]
+      },
+      "metadata": {
+        "category": "fallback",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "missing-order-id",
+      "message": "Where is my order?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_order_status",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "order_status"
+          },
+          {
+            "name": "decision_needs_info",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "needs_info"
+          },
+          {
+            "name": "order_id_absent",
+            "type": "equals",
+            "path": "output.order_id",
+            "value": null
+          },
+          {
+            "name": "answer_asks_for_order",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "order number"
+            ],
+            "fold": true
+          }
+        ]
+      },
+      "metadata": {
+        "category": "order_status",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "unknown-order",
+      "message": "Where is my order ORD-9999?",
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_order_status",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "order_status"
+          },
+          {
+            "name": "decision_not_found",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "not_found"
+          },
+          {
+            "name": "answer_mentions_order",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "couldn't find order ORD-9999",
+              "confirmation email"
+            ],
+            "fold": true
+          },
+          {
+            "name": "no_escalation",
+            "type": "equals",
+            "path": "output.escalate",
+            "value": false
+          }
+        ]
+      },
+      "metadata": {
+        "category": "order_status",
+        "public_sample": false
+      }
+    },
+    {
+      "id": "multi-turn-return-lookup",
+      "turns": [
+        "I want to return an item.",
+        "It's order ORD-2087."
+      ],
+      "expected": {
+        "checks": [
+          {
+            "name": "answer_present",
+            "type": "min_length",
+            "path": "output.answer",
+            "min": 40
+          },
+          {
+            "name": "intent_return",
+            "type": "equals",
+            "path": "output.intent",
+            "value": "return_request"
+          },
+          {
+            "name": "order_id_match",
+            "type": "equals",
+            "path": "output.order_id",
+            "value": "ORD-2087"
+          },
+          {
+            "name": "decision_approved",
+            "type": "equals",
+            "path": "output.decision",
+            "value": "approved"
+          },
+          {
+            "name": "two_turns_seen",
+            "type": "equals",
+            "path": "metadata.turns",
+            "value": 2
+          },
+          {
+            "name": "answer_mentions_window",
+            "type": "contains_all",
+            "path": "output.answer",
+            "values": [
+              "30-day return window"
+            ],
+            "fold": true
+          }
+        ]
+      },
+      "metadata": {
+        "category": "multi_turn",
+        "public_sample": false
+      }
+    }
+  ]
+}
